@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學生 Scratch 作品展示廊 (V3修正版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip: 用於解壓縮 sb3 檔案讀取縮圖 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f3f4f6;
+            min-height: 100vh;
+        }
+
+        /* 拖曳時的高亮效果 */
+        body.drag-over .drop-zone-overlay {
+            display: flex;
+        }
+
+        .drop-zone-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(79, 70, 229, 0.9);
+            z-index: 9999;
+            color: white;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            pointer-events: none;
+        }
+
+        /* 綠旗按鈕樣式 */
+        .play-button {
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            opacity: 0;
+            transform: scale(0.8) translate(-50%, -50%);
+        }
+
+        .project-card:hover .play-button {
+            opacity: 1;
+            transform: scale(1) translate(-50%, -50%);
+        }
+
+        @media (max-width: 768px) {
+            .play-button {
+                opacity: 1;
+                transform: scale(1) translate(-50%, -50%);
+                background-color: rgba(255, 255, 255, 0.9);
+            }
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+        
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #4f46e5;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="text-gray-800 flex flex-col">
+
+    <!-- 全螢幕拖曳提示遮罩 -->
+    <div class="drop-zone-overlay">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+        </svg>
+        <h2 class="text-4xl font-bold">釋放滑鼠以匯入作品</h2>
+    </div>
+
+    <!-- 頂部控制區 -->
+    <header class="bg-indigo-600 text-white shadow-lg sticky top-0 z-40">
+        <div class="container mx-auto px-4 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-yellow-300" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M12.316 3.051a1 1 0 01.633 1.265l-4 12a1 1 0 11-1.898-.632l4-12a1 1 0 011.265-.633zM5.707 6.293a1 1 0 010 1.414L3.414 10l2.293 2.293a1 1 0 11-1.414 1.414l-3-3a1 1 0 010-1.414l3-3a1 1 0 011.414 0zm8.586 0a1 1 0 011.414 0l3 3a1 1 0 010 1.414l-3 3a1 1 0 11-1.414-1.414L16.586 10l-2.293-2.293a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                    Scratch 作品展示廊
+                </h1>
+                <p class="text-indigo-200 text-sm hidden md:block">直接將 .sb3 檔案拖曳至此，或點擊按鈕上傳</p>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <label class="cursor-pointer bg-white text-indigo-600 hover:bg-indigo-50 font-semibold py-2 px-6 rounded-full shadow transition-transform transform hover:scale-105 active:scale-95 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    選擇 sb3 檔案
+                    <input type="file" id="file-input" multiple accept=".sb3" onchange="handleFiles(this.files)">
+                </label>
+                <span id="file-count" class="text-indigo-200 text-sm font-medium"></span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="flex-grow container mx-auto px-4 py-8 relative">
+        
+        <!-- 載入中提示 -->
+        <div id="loading-indicator" class="hidden absolute inset-0 bg-white bg-opacity-90 z-30 flex flex-col items-center justify-center pt-20">
+            <div class="loader mb-4"></div>
+            <p id="loading-text" class="text-lg text-gray-600 font-medium">正在處理檔案...</p>
+        </div>
+
+        <!-- 空狀態提示 -->
+        <div id="empty-state" class="text-center py-24 border-4 border-dashed border-gray-300 rounded-3xl bg-white bg-opacity-50 hover:bg-indigo-50 hover:border-indigo-300 transition-colors cursor-pointer" onclick="document.getElementById('file-input').click()">
+            <div class="text-gray-400 mb-4 pointer-events-none">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+            </div>
+            <h3 class="text-2xl font-bold text-gray-600 pointer-events-none">拖曳 sb3 檔案到這裡</h3>
+            <p class="text-gray-500 mt-2 pointer-events-none">修正版：支援更多縮圖格式與穩定播放</p>
+        </div>
+
+        <!-- 作品網格 (6欄設計) -->
+        <div id="gallery-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-6 hidden">
+            <!-- 卡片由 JS 生成 -->
+        </div>
+    </main>
+
+    <footer class="bg-gray-800 text-gray-400 py-4 text-center text-sm mt-auto">
+        <p>本系統使用瀏覽器本地資源運算，支援 Forkphorus/TurboWarp 核心播放。</p>
+    </footer>
+
+    <!-- 彈出視窗 (Modal) -->
+    <div id="project-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-95 hidden opacity-0 transition-opacity duration-300" onclick="closeModal(event)">
+        <div class="w-full max-w-5xl mx-4 flex flex-col h-[85vh] bg-gray-900 rounded-lg overflow-hidden shadow-2xl transform transition-all duration-300 scale-95" onclick="event.stopPropagation()">
+            
+            <div class="flex justify-between items-center px-4 py-2 bg-gray-800 border-b border-gray-700 shrink-0">
+                <h3 id="modal-title" class="font-bold text-lg text-white truncate">作品標題</h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-red-400 transition-colors p-2 rounded hover:bg-gray-700">
+                    <span class="sr-only">關閉</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            
+            <div class="relative flex-grow bg-black w-full h-full flex items-center justify-center">
+                 <iframe id="player-iframe" class="w-full h-full border-0" allowfullscreen allow="autoplay; microphone; camera; gamepad"></iframe>
+                 
+                 <div id="modal-loading" class="absolute inset-0 flex items-center justify-center bg-gray-900 text-white z-10">
+                    <div class="text-center">
+                        <div class="loader mx-auto mb-4"></div>
+                        <p class="text-indigo-300">正在啟動遊戲引擎...</p>
+                        <p class="text-xs text-gray-500 mt-2">大型作品可能需要幾秒鐘解壓縮</p>
+                    </div>
+                 </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        //  全域變數與初始化
+        // ==========================================
+        let projectsData = []; 
+        
+        const galleryGrid = document.getElementById('gallery-grid');
+        const emptyState = document.getElementById('empty-state');
+        const loadingIndicator = document.getElementById('loading-indicator');
+        const loadingText = document.getElementById('loading-text');
+        const fileCountLabel = document.getElementById('file-count');
+        const body = document.body;
+        const modal = document.getElementById('project-modal');
+        const modalContent = modal.querySelector('div');
+        const modalTitle = document.getElementById('modal-title');
+        const playerIframe = document.getElementById('player-iframe');
+        const modalLoading = document.getElementById('modal-loading');
+
+        // ==========================================
+        //  1. 拖曳事件處理
+        // ==========================================
+        
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            body.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            body.addEventListener(eventName, highlight, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            body.addEventListener(eventName, unhighlight, false);
+        });
+
+        function highlight(e) {
+            body.classList.add('drag-over');
+        }
+
+        function unhighlight(e) {
+            body.classList.remove('drag-over');
+        }
+
+        body.addEventListener('drop', handleDrop, false);
+
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles(files);
+        }
+
+        // ==========================================
+        //  2. 檔案處理 (包含修正後的縮圖抓取)
+        // ==========================================
+
+        async function handleFiles(files) {
+            if (!files || files.length === 0) return;
+
+            emptyState.classList.add('hidden');
+            galleryGrid.classList.add('hidden');
+            loadingIndicator.classList.remove('hidden');
+            
+            const fileArray = Array.from(files).filter(f => f.name.endsWith('.sb3'));
+            
+            if (fileArray.length === 0) {
+                alert("請上傳 .sb3 格式的檔案！");
+                loadingIndicator.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            projectsData = []; 
+            galleryGrid.innerHTML = '';
+
+            let processedCount = 0;
+            loadingText.textContent = `正在處理 0 / ${fileArray.length} 個作品...`;
+
+            for (let i = 0; i < fileArray.length; i++) {
+                const file = fileArray[i];
+                try {
+                    const zip = await JSZip.loadAsync(file);
+                    
+                    // 【修正 2】更強大的縮圖搜尋邏輯
+                    // 使用正則表達式尋找任何包含 thumbnail 且是 png/jpg 的檔案
+                    let thumbnailFile = zip.file(/thumbnail\.(png|jpg)/i)[0]; // 嘗試標準命名
+                    
+                    // 如果找不到標準命名，嘗試尋找任何看起來像縮圖的檔案
+                    if (!thumbnailFile) {
+                        // 嘗試找根目錄下的 .png 或 .jpg
+                         const images = zip.file(/\.(png|jpg|jpeg)$/i);
+                         // 簡單策略：如果有檔名包含 'screen' 或 'thumb' 優先，否則取第一個非 svg 的圖片
+                         thumbnailFile = images.find(f => f.name.toLowerCase().includes('thumb')) || 
+                                         images.find(f => f.name.toLowerCase().includes('screen')) ||
+                                         images[0];
+                    }
+
+                    let thumbnailBlobUrl = null;
+                    if (thumbnailFile) {
+                        const imgBlob = await thumbnailFile.async('blob');
+                        thumbnailBlobUrl = URL.createObjectURL(imgBlob);
+                    } else {
+                        // 預設圖片 (帶有灰色背景的文字圖片)
+                        thumbnailBlobUrl = 'https://placehold.co/480x360/e2e8f0/64748b?text=No+Thumbnail'; 
+                    }
+
+                    const title = file.name.replace(/\.sb3$/i, '');
+
+                    projectsData.push({
+                        id: i,
+                        file: file,
+                        title: title,
+                        thumbnailBlobUrl: thumbnailBlobUrl
+                    });
+
+                } catch (err) {
+                    console.error("解析失敗:", file.name, err);
+                }
+                
+                processedCount++;
+                loadingText.textContent = `正在處理 ${processedCount} / ${fileArray.length} 個作品...`;
+            }
+
+            loadingIndicator.classList.add('hidden');
+            if (projectsData.length > 0) {
+                galleryGrid.classList.remove('hidden');
+                fileCountLabel.textContent = `已匯入 ${projectsData.length} 個作品`;
+                renderGallery();
+            } else {
+                emptyState.classList.remove('hidden');
+                alert("無法解析上傳的檔案。");
+            }
+        }
+
+        // ==========================================
+        //  3. 渲染畫面
+        // ==========================================
+
+        function renderGallery() {
+            galleryGrid.innerHTML = '';
+            
+            projectsData.forEach((project, index) => {
+                const card = document.createElement('div');
+                card.className = 'project-card bg-white rounded-lg shadow overflow-hidden hover:shadow-xl transition-all duration-300 relative group border border-gray-200';
+                
+                card.innerHTML = `
+                    <div class="relative w-full pt-[75%] bg-gray-100 cursor-pointer" onclick="playProject(${index})">
+                        <img src="${project.thumbnailBlobUrl}" 
+                             alt="${project.title}" 
+                             class="absolute top-0 left-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+                        
+                        <div class="absolute inset-0 bg-black opacity-0 group-hover:opacity-20 transition-opacity duration-300"></div>
+
+                        <div class="play-button absolute top-1/2 left-1/2 w-14 h-14 rounded-full border-4 border-green-500 bg-white shadow-lg flex items-center justify-center z-10 hover:bg-green-50">
+                            <svg viewBox="0 0 24 24" class="w-6 h-6 fill-current text-green-600 ml-1">
+                                <path d="M6 2v20h2v-8h12l-4-6 4-6H8V2H6z"/>
+                            </svg>
+                        </div>
+                    </div>
+                    
+                    <div class="p-3">
+                        <h3 class="font-bold text-sm md:text-base text-gray-800 truncate" title="${project.title}">
+                            ${project.title}
+                        </h3>
+                    </div>
+                `;
+                galleryGrid.appendChild(card);
+            });
+        }
+
+        // ==========================================
+        //  4. 播放邏輯 (修正：P is not defined)
+        // ==========================================
+
+        function playProject(index) {
+            const project = projectsData[index];
+            if (!project) return;
+
+            modalTitle.textContent = project.title;
+            modal.classList.remove('hidden');
+            modalLoading.classList.remove('hidden'); 
+
+            requestAnimationFrame(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+                modalContent.classList.add('scale-100');
+            });
+            body.style.overflow = 'hidden';
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const base64Data = e.target.result;
+                const playerBlobUrl = createPlayerBlobUrl(base64Data);
+                playerIframe.src = playerBlobUrl;
+            };
+            reader.readAsDataURL(project.file); 
+        }
+
+        function createPlayerBlobUrl(base64Data) {
+            // 【修正 1】將腳本載入改為動態建立，並監聽 onload 事件
+            // 確保 P 變數存在後才執行 start()
+            
+            const htmlContent = `
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+                    <title>Player</title>
+                    <style>
+                        body { margin: 0; background: black; overflow: hidden; height: 100vh; display: flex; align-items: center; justify-content: center; font-family: sans-serif; color: white; }
+                        .player { width: 100%; height: 100%; }
+                        #error-msg { display: none; color: #ff6b6b; text-align: center; padding: 20px; }
+                    </style>
+                </head>
+                <body>
+                    <div id="error-msg"></div>
+                    
+                    <script>
+                        // 資料來源
+                        const dataUrl = "${base64Data}";
+                        
+                        function showError(msg) {
+                            const el = document.getElementById('error-msg');
+                            el.style.display = 'block';
+                            el.textContent = msg;
+                        }
+
+                        function start() {
+                            try {
+                                if (typeof P === 'undefined') {
+                                    throw new Error("遊戲引擎載入失敗 (P is undefined)");
+                                }
+                                
+                                fetch(dataUrl)
+                                    .then(res => res.arrayBuffer())
+                                    .then(arrayBuffer => {
+                                        const player = new P.player();
+                                        player.setOptions({ turbo: false, fps: 30 });
+                                        
+                                        return player.load(arrayBuffer).then(() => {
+                                            document.body.appendChild(player.root);
+                                            player.enterFullscreen();
+                                            player.play();
+                                        });
+                                    })
+                                    .catch(err => {
+                                        showError('無法載入作品: ' + err.message);
+                                        console.error(err);
+                                    });
+                            } catch (e) {
+                                showError(e.message);
+                            }
+                        }
+
+                        // 動態載入核心腳本
+                        const script = document.createElement('script');
+                        // 使用更穩定的 CDN 來源
+                        script.src = 'https://cdn.jsdelivr.net/npm/forkphorus/all.js';
+                        script.onload = start;
+                        script.onerror = () => showError('無法連接到遊戲引擎伺服器，請檢查網路連線。');
+                        document.body.appendChild(script);
+                    <\/script>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            return URL.createObjectURL(blob);
+        }
+
+        // 監聽 iframe 載入完成，隱藏 loading (輔助)
+        playerIframe.onload = function() {
+            // 由於內部是非同步載入，這裡只是確保 HTML 結構載入完成
+            // 實際隱藏會在內部 script 執行完畢，或者我們設個定時器保底
+            setTimeout(() => {
+                modalLoading.classList.add('hidden');
+            }, 2000);
+        };
+
+        function closeModal(event) {
+            if (event && !event.target.closest('#project-modal') && !event.target.closest('button')) return;
+
+            modal.classList.add('opacity-0');
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-95');
+
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                playerIframe.src = ''; 
+                body.style.overflow = '';
+            }, 300);
+        }
+    </script>
+</body>
+</html>
